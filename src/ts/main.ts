@@ -15,6 +15,8 @@ import {
   rateOf, isAchieved, currentStreak, bestStreak, periodicInfo, sortPeriodic, PeriodicInfo,
 } from './stats';
 import { CareItem, DayLog, PeriodicItem, Timing } from './types';
+import { announceRankUp, renderRankCard } from './wakuwaku';
+import { XP_HINT, computeRank } from './totonoe-waku';
 import { initClickTracking } from './analytics';
 
 initClickTracking();
@@ -464,7 +466,17 @@ function renderCheckModal(): void {
     .map((g) => groupBlock(date, g.t, g.list)));
 }
 
+// ランク（称号）。記録がすべて読み込まれてから判定する（読み込み前の0件で保存してしまわないため）
+function renderRank(): void {
+  const box = document.getElementById('rank-box');
+  if (!box || !state.uid || !allLoaded()) return;
+  const r = computeRank(state.days, achievedOn);
+  renderRankCard(box, r, XP_HINT);
+  announceRankUp(`totonoe-rank-${state.uid}`, r, true, `Lv.${r.level} になりました。毎日のととのえが、ちゃんと積み上がっています。`);
+}
+
 function renderAll(): void {
+  renderRank();
   renderTabs();
   renderToday();
   renderPeriodic();
