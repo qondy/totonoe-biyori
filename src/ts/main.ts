@@ -18,6 +18,7 @@ import { CareItem, DayLog, PeriodicItem, Timing } from './types';
 import { announceRankUp, renderRankCard } from './wakuwaku';
 import { XP_HINT, computeRank } from './totonoe-waku';
 import { initClickTracking } from './analytics';
+import { HeatLevel, YEAR_WEEKS, buildWeeks, renderYearHeatmap, summarizeWeeks } from './year-heatmap';
 
 initClickTracking();
 
@@ -404,7 +405,33 @@ function renderRecord(): void {
   const isCurrent = y === now.getFullYear() && m === now.getMonth();
   btnNextMonth.disabled = isCurrent || new Date(y, m + 1, 1) > new Date();
   statMonth.textContent = String(achievedDays);
+  renderYearMap();
   statRate.textContent = `${countedDays ? Math.round((rateSum / countedDays) * 100) : 0}%`;
+}
+
+const yearHeatmap = $('year-heatmap');
+
+/** 直近1年のヒートマップ。濃さはチェック率（ととのった日＝7割以上で3、全部できた日で4） */
+function renderYearMap(): void {
+  const today = todayKey();
+  const levelOf = (key: string): HeatLevel => {
+    const rate = dayRate(key);
+    if (rate <= 0) return 0;
+    if (rate >= 1 - 1e-9) return 4;
+    if (isAchieved(rate)) return 3;
+    return rate >= 0.5 ? 2 : 1;
+  };
+  const { days, best } = summarizeWeeks(buildWeeks(today, YEAR_WEEKS), (key) => isAchieved(dayRate(key)));
+  renderYearHeatmap(yearHeatmap, {
+    today,
+    levelOf,
+    labelOf: (key) => {
+      const rate = dayRate(key);
+      if (rate <= 0) return `${labelOf(key)} 記録なし`;
+      return `${labelOf(key)} チェック率${Math.round(rate * 100)}%${isAchieved(rate) ? '（ととのった日）' : ''}`;
+    },
+    summary: days > 0 ? `この1年でととのった日 ${days}日・いちばん長い連続 ${best}日` : 'まだととのった日はありません',
+  });
 }
 
 function renderItems(): void {
