@@ -9,10 +9,11 @@ import {
 import {
   subscribeItems, createItem, updateItem, deleteItem,
   subscribePeriodic, createPeriodic, updatePeriodic, markPeriodicDone, deletePeriodic,
-  subscribeDays, setCheck, seedTemplates, applyPlan, subscribeMeta, setFocus, Meta,
+  subscribeDays, setCheck, seedTemplates, applyPlan, subscribeMeta, setFocus, Meta, setKaizen, setNote,
 } from './store';
+import { KAIZEN_DAYS, KAIZEN_LEAD, KAIZEN_STEPS } from './kaizen';
 import {
-  rateOf, isAchieved, currentStreak, bestStreak, periodicInfo, sortPeriodic, PeriodicInfo,
+  rateOf, isAchieved, currentStreak, bestStreak, periodicInfo, sortPeriodic, PeriodicInfo, daysBetween,
 } from './stats';
 import { CareItem, DayLog, PeriodicItem, Timing } from './types';
 import { announceRankUp, renderRankCard } from './wakuwaku';
@@ -20,7 +21,7 @@ import { XP_HINT, computeRank } from './totonoe-waku';
 import { initClickTracking } from './analytics';
 import { HeatLevel, YEAR_WEEKS, buildWeeks, renderYearHeatmap, summarizeWeeks } from './year-heatmap';
 import { AreaSummary, LOOK_AREAS, LOOK_GOOD, LookArea, areaDef, areaOf, lookHeadline, summarizeAreas } from './look-points';
-import { CARE_SETS, CareSet, buildSetPlan, describePlan, nightBeforeItems } from './care-set';
+import { CARE_SETS, CareSet, buildSetPlan, careSet, describePlan, nightBeforeItems } from './care-set';
 
 initClickTracking();
 
@@ -57,6 +58,8 @@ const lookTheme = $('look-theme');
 const lookSets = $('look-sets');
 const btnNight = $<HTMLButtonElement>('btn-night');
 const keepList = $('keep-list');
+const kaizenEl = $('kaizen');
+const kaizenBody = $('kaizen-body');
 const todayEmpty = $('today-empty');
 const btnSeed = $<HTMLButtonElement>('btn-seed');
 
@@ -142,7 +145,7 @@ const state: State = {
   items: [],
   periodic: [],
   days: new Map(),
-  meta: { focusMonth: null, focusArea: null },
+  meta: { focusMonth: null, focusArea: null, kaizenIndex: null, kaizenStart: null },
   loaded: { items: false, periodic: false, days: false },
   tab: 'today',
   viewYear: now.getFullYear(),
@@ -324,6 +327,7 @@ function renderToday(): void {
     .map((g) => groupBlock(today, g.t, g.list)));
 
   renderLookMap();
+  renderKaizen();
 }
 
 // ============================================================
@@ -442,7 +446,7 @@ const setApplied = (set: CareSet): boolean => buildSetPlan(set, state.items, sta
 
 function renderSets(): void {
   const title = textEl('h3', 'look-sets__title', 'セットでまとめて入れる');
-  const cards = CARE_SETS.map((set) => {
+  const cards = CARE_SETS.filter((set) => !set.stepOnly).map((set) => {
     const card = document.createElement('div');
     const applied = setApplied(set);
     card.className = `look-set${applied ? ' is-applied' : ''}`;
@@ -475,6 +479,150 @@ function confirmApplySet(set: CareSet): void {
     const ok = await withLock(`set:${set.id}`, () => applyPlan(uid, fresh));
     if (ok) showToast(`${set.name}を入れました。「項目」と「周期ケア」で編集できます`);
   }, '入れる', false);
+}
+
+// ============================================================
+// 見た目の改善ステップ
+// ============================================================
+let kaizenNoteDraft: { date: string; text: string } | null = null;
+
+function renderKaizen(): void {
+  const show = allLoaded() && state.uid !== null;
+  kaizenEl.classList.toggle('hidden', !show);
+  if (!show) return;
+  // 入力中のメモは再描画で消さない
+  const input = kaizenBody.querySelector<HTMLInputElement>('.kaizen__note-input');
+  if (input && document.activeElement === input) return;
+
+  const idx = state.meta.kaizenIndex;
+  const lockKey = 'kaizen';
+  const uid = state.uid as string;
+  const order = document.createElement('ol');
+  order.className = 'kaizen__order';
+  KAIZEN_STEPS.forEach((st, i) => {
+    const li = textEl('li', idx === null ? '' : i < idx ? 'is-done' : i === idx ? 'is-current' : '', `${st.title}：${st.focus}`);
+    order.appendChild(li);
+  });
+
+  if (idx === null || idx >= KAIZEN_STEPS.length) {
+    const finished = idx !== null;
+    const start = button(finished ? '最初からもう一度' : `${KAIZEN_STEPS[0].title}から始める`, 'btn btn--primary btn--sm', () => {
+      void withLock(lockKey, () => setKaizen(uid, 0, todayKey())).then((ok) => {
+        if (ok) showToast(`「${KAIZEN_STEPS[0].title}」のステップを始めました`);
+      });
+    });
+    start.disabled = state.pending.has(lockKey);
+    kaizenBody.replaceChildren(
+      textEl('p', 'kaizen__lead', finished ? '7つのステップを全部やりきりました。ここまで続けた手入れが、いちばんの自信になります。' : KAIZEN_LEAD),
+      order,
+      start,
+    );
+    return;
+  }
+
+  const step = KAIZEN_STEPS[idx];
+  const today = todayKey();
+  const startKey = state.meta.kaizenStart ?? today;
+  const dayN = Math.max(1, daysBetween(startKey, today) + 1);
+  const ready = dayN > KAIZEN_DAYS;
+
+  const head = document.createElement('div');
+  head.className = 'kaizen__head';
+  head.append(
+    textEl('span', 'kaizen__step', `ステップ ${idx + 1}/${KAIZEN_STEPS.length}`),
+    textEl('span', 'kaizen__name', `${step.title}：${step.focus}`),
+  );
+  const bar = document.createElement('div');
+  bar.className = 'kaizen__bar';
+  const fill = document.createElement('span');
+  fill.style.width = `${Math.min(100, Math.round((Math.min(dayN, KAIZEN_DAYS) / KAIZEN_DAYS) * 100))}%`;
+  bar.appendChild(fill);
+  const dayText = textEl('p', 'kaizen__days', ready
+    ? `${KAIZEN_DAYS}日続きました。次のステップに進めます`
+    : `${dayN}日目 / ${KAIZEN_DAYS}日（あと${KAIZEN_DAYS - dayN + 1}日）`);
+
+  const guide = document.createElement('ol');
+  guide.className = 'kaizen__guide';
+  step.guide.forEach((g) => guide.appendChild(textEl('li', '', g)));
+
+  const parts: HTMLElement[] = [head, bar, dayText, guide];
+  if (step.tools?.length) parts.push(textEl('p', 'look-set__tools', `使うもの：${step.tools.join('、')}`));
+  if (step.setId) {
+    const set = careSet(step.setId);
+    const applied = setApplied(set);
+    const b = button(applied ? 'この手順は夜のチェックに入っています' : 'この手順を夜のチェックに入れる', `btn btn--sm ${applied ? 'btn--ghost' : 'btn--primary'}`, () => confirmApplySet(set));
+    b.disabled = applied || state.pending.has(`set:${set.id}`);
+    parts.push(b);
+  }
+
+  // 一言メモ
+  const noteWrap = document.createElement('div');
+  noteWrap.className = 'kaizen__note';
+  const label = textEl('label', 'kaizen__note-label', `今日の${step.title}メモ（気づいたことを一言）`);
+  const noteInput = document.createElement('input');
+  noteInput.type = 'text';
+  noteInput.maxLength = 200;
+  noteInput.className = 'input kaizen__note-input';
+  noteInput.id = 'kaizen-note';
+  label.setAttribute('for', noteInput.id);
+  const saved = state.days.get(today)?.note ?? '';
+  noteInput.value = kaizenNoteDraft?.date === today ? kaizenNoteDraft.text : saved;
+  noteInput.placeholder = '例：小鼻のテカりが少しおさまった';
+  noteInput.addEventListener('input', () => { kaizenNoteDraft = { date: today, text: noteInput.value }; });
+  guardImeEnter(noteInput);
+  const noteLock = `note:${today}`;
+  const saveNote = (): void => {
+    const text = noteInput.value.trim();
+    if (text === saved) return;
+    void withLock(noteLock, () => setNote(uid, today, text)).then((ok) => {
+      if (ok) {
+        kaizenNoteDraft = null;
+        showToast(text ? 'メモを保存しました' : 'メモを消しました');
+      }
+    });
+  };
+  noteInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.defaultPrevented) {
+      e.preventDefault();
+      saveNote();
+    }
+  });
+  const saveBtn = button('保存', 'btn btn--ghost btn--sm', saveNote);
+  saveBtn.disabled = state.pending.has(noteLock);
+  const row = document.createElement('div');
+  row.className = 'kaizen__note-row';
+  row.append(noteInput, saveBtn);
+  noteWrap.append(label, row);
+  const recent = Array.from(state.days.values())
+    .filter((d) => d.note && d.date >= startKey && d.date !== today)
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .slice(0, 3);
+  if (recent.length > 0) {
+    const ul = document.createElement('ul');
+    ul.className = 'kaizen__notes';
+    recent.forEach((d) => ul.appendChild(textEl('li', '', `${shortDate(d.date)}　${d.note}`)));
+    noteWrap.appendChild(ul);
+  }
+  parts.push(noteWrap);
+
+  // 次へ
+  const isLast = idx === KAIZEN_STEPS.length - 1;
+  const nextLabel = isLast ? 'すべてのステップを終える' : `次の「${KAIZEN_STEPS[idx + 1].title}」へ進む`;
+  const next = button(nextLabel, `btn btn--sm ${ready ? 'btn--primary' : 'btn--ghost'} kaizen__next`, () => {
+    const go = async (): Promise<void> => {
+      const ok = await withLock(lockKey, () => setKaizen(uid, idx + 1, todayKey()));
+      if (ok) showToast(isLast ? '7つのステップをやりきりました' : `「${KAIZEN_STEPS[idx + 1].title}」のステップを始めました`);
+    };
+    if (ready) void go();
+    else askConfirm('次のステップに進みますか？', `「${step.title}」はまだ${dayN}日目です。2週間続けてから進むと、習慣になりやすくなります。`, go, '進む', false);
+  });
+  next.disabled = state.pending.has(lockKey);
+  parts.push(next);
+
+  const rest = KAIZEN_STEPS.slice(idx + 1).map((st) => st.title);
+  if (rest.length > 0) parts.push(textEl('p', 'kaizen__rest', `このあと：${rest.join(' → ')}`));
+
+  kaizenBody.replaceChildren(...parts);
 }
 
 // ============================================================
@@ -1092,7 +1240,7 @@ function onLogout(): void {
   state.items = [];
   state.periodic = [];
   state.days = new Map();
-  state.meta = { focusMonth: null, focusArea: null };
+  state.meta = { focusMonth: null, focusArea: null, kaizenIndex: null, kaizenStart: null };
   state.loaded = { items: false, periodic: false, days: false };
   [itemOverlay, periodicOverlay, checkOverlay, confirmOverlay].forEach(closeOverlay);
   state.checkMode = null;

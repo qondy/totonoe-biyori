@@ -87,7 +87,8 @@ export function subscribeDays(uid: string, onData: (days: Map<string, DayLog>) =
         });
       }
       const total = typeof data.total === 'number' && data.total > 0 ? Math.floor(data.total) : 0;
-      map.set(d.id, { date: d.id, done, total });
+      const note = typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 200) : undefined;
+      map.set(d.id, { date: d.id, done, total, note });
     });
     onData(map);
   }, onError);
@@ -155,6 +156,10 @@ export interface Meta {
   /** テーマを決めた月（YYYY-MM） */
   focusMonth: string | null;
   focusArea: string | null;
+  /** 改善ステップの番号（0始まり）。始めていなければ null */
+  kaizenIndex: number | null;
+  /** 今のステップを始めた日（YYYY-MM-DD） */
+  kaizenStart: string | null;
 }
 
 export function subscribeMeta(uid: string, onData: (meta: Meta) => void, onError: ErrorHandler): () => void {
@@ -163,6 +168,8 @@ export function subscribeMeta(uid: string, onData: (meta: Meta) => void, onError
     onData({
       focusMonth: typeof data.focusMonth === 'string' && /^\d{4}-\d{2}$/.test(data.focusMonth) ? data.focusMonth : null,
       focusArea: typeof data.focusArea === 'string' ? data.focusArea : null,
+      kaizenIndex: Number.isInteger(data.kaizenIndex) && data.kaizenIndex >= 0 ? data.kaizenIndex : null,
+      kaizenStart: isDateKey(data.kaizenStart) ? data.kaizenStart : null,
     });
   }, onError);
 }
@@ -171,6 +178,22 @@ export function setFocus(uid: string, month: string, area: string | null): Promi
   return setDoc(doc(db, 'users', uid, 'meta', 'settings'), {
     focusMonth: area ? month : null,
     focusArea: area,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+}
+
+export function setKaizen(uid: string, index: number | null, start: string | null): Promise<void> {
+  return setDoc(doc(db, 'users', uid, 'meta', 'settings'), {
+    kaizenIndex: index,
+    kaizenStart: start,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+}
+
+/** その日の一言メモを保存する（空なら消す） */
+export function setNote(uid: string, date: string, note: string): Promise<void> {
+  return setDoc(doc(db, 'users', uid, 'days', date), {
+    note: note ? note.slice(0, 200) : deleteField(),
     updatedAt: serverTimestamp(),
   }, { merge: true });
 }

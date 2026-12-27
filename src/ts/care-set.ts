@@ -16,7 +16,7 @@ interface SetPeriodic {
   match: string[];
 }
 
-export type CareSetId = 'nail-clothes-shoes' | 'smell' | 'confidence';
+export type CareSetId = 'nail-clothes-shoes' | 'smell' | 'confidence' | 'skin-night';
 
 export interface CareSet {
   id: CareSetId;
@@ -29,6 +29,8 @@ export interface CareSet {
   tools: string[];
   /** 気をつけたいこと */
   note?: string;
+  /** 改善ステップの中だけで使う（セット一覧には出さない） */
+  stepOnly?: boolean;
 }
 
 export const CARE_SETS: CareSet[] = [
@@ -76,6 +78,20 @@ export const CARE_SETS: CareSet[] = [
       { area: 'posture', title: '変化の記録：同じ場所・同じ光・同じ格好で写真を撮る（月1回）', intervalDays: 30, match: ['写真'] },
     ],
     tools: [],
+  },
+  {
+    id: 'skin-night',
+    name: '肌の夜の手順',
+    lead: '夜の洗顔と保湿を4つの手順で。今ある夜の「洗顔・スキンケア」は置きかえます。',
+    daily: [
+      { area: 'skin', title: '洗顔：ぬるま湯で濡らし、泡2プッシュをこすらず30秒', timing: 'night', match: ['洗顔', 'スキンケア'] },
+      { area: 'skin', title: '洗顔のすすぎは20回、タオルは押し当てるだけ', timing: 'night', match: [] },
+      { area: 'skin', title: '保湿：1分以内に化粧水を顔全体へ', timing: 'night', match: [] },
+      { area: 'skin', title: '鏡で頬・小鼻・あごのカサつきとテカりを見て一言メモ', timing: 'night', match: [] },
+    ],
+    periodic: [],
+    tools: ['泡タイプの洗顔料', '顔にも使える化粧水'],
+    stepOnly: true,
   },
 ];
 

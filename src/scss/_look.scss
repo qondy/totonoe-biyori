@@ -296,3 +296,118 @@
     color: $color-text-muted;
   }
 }
+
+// 見た目の改善ステップ
+.kaizen {
+  margin-bottom: $spacing-md;
+
+  &__lead {
+    font-size: $font-size-sm;
+    line-height: 1.7;
+    margin-bottom: $spacing-sm;
+  }
+
+  &__order {
+    margin: 0 0 $spacing-md;
+    padding-left: 1.4em;
+    list-style: decimal;
+    font-size: $font-size-sm;
+    line-height: 1.8;
+    color: $color-text-muted;
+
+    .is-done { text-decoration: line-through; }
+    .is-current { color: $color-primary-ink; font-weight: 800; }
+  }
+
+  &__head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__step {
+    font-size: $font-size-xs;
+    font-weight: 700;
+    color: $color-text-muted;
+  }
+
+  &__name {
+    font-size: $font-size-base;
+    font-weight: 800;
+    color: $color-primary-ink;
+  }
+
+  &__bar {
+    margin-top: 6px;
+    height: 8px;
+    border-radius: 999px;
+    background: $color-surface-2;
+    overflow: hidden;
+
+    span {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: $color-primary;
+    }
+  }
+
+  &__days {
+    margin-top: 4px;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+
+  &__guide {
+    margin: $spacing-sm 0;
+    padding-left: 1.4em;
+    list-style: decimal;
+    font-size: $font-size-sm;
+    line-height: 1.7;
+  }
+
+  &__note {
+    margin-top: $spacing-md;
+  }
+
+  &__note-label {
+    display: block;
+    font-size: $font-size-xs;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  &__note-row {
+    display: flex;
+    gap: $spacing-sm;
+  }
+
+  &__note-input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 12px;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    background: $color-surface;
+    font-size: $font-size-sm;
+    color: $color-text;
+  }
+
+  &__notes {
+    margin-top: 6px;
+    list-style: none;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.7;
+  }
+
+  &__next {
+    margin-top: $spacing-md;
+  }
+
+  &__rest {
+    margin-top: $spacing-sm;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
