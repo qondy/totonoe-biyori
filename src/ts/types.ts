@@ -25,4 +25,6 @@ export interface DayLog {
   done: Set<string>;
   /** 記録時点の項目数（過去日の達成率計算用） */
   total: number;
+  /** その日の一言メモ（改善ステップ用） */
+  note?: string;
 }
