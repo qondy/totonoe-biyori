@@ -5,6 +5,7 @@ import {
 import { db } from './firebase';
 import { isTiming } from './templates';
 import { CareItem, DayLog, PeriodicItem, Timing } from './types';
+import { PlanStep } from './care-set';
 
 type ErrorHandler = (err: Error) => void;
 
@@ -121,4 +122,55 @@ export async function seedTemplates(
     });
   });
   await batch.commit();
+}
+
+// ===== セットの一括反映 =====
+export async function applyPlan(uid: string, steps: PlanStep[]): Promise<void> {
+  const batch = writeBatch(db);
+  const base = Date.now();
+  steps.forEach((s, i) => {
+    switch (s.kind) {
+      case 'createItem':
+        batch.set(doc(collection(db, 'users', uid, 'items')), {
+          title: s.title, timing: s.timing, createdAt: Timestamp.fromMillis(base + i),
+        });
+        break;
+      case 'updateItem':
+        batch.update(doc(db, 'users', uid, 'items', s.id), { title: s.title, timing: s.timing });
+        break;
+      case 'createPeriodic':
+        batch.set(doc(collection(db, 'users', uid, 'periodic')), {
+          title: s.title, intervalDays: s.intervalDays, lastDone: null, createdAt: Timestamp.fromMillis(base + i),
+        });
+        break;
+      default:
+        batch.update(doc(db, 'users', uid, 'periodic', s.id), { title: s.title, intervalDays: s.intervalDays, lastDone: s.lastDone });
+    }
+  });
+  await batch.commit();
+}
+
+// ===== 設定（今月のテーマ） =====
+export interface Meta {
+  /** テーマを決めた月（YYYY-MM） */
+  focusMonth: string | null;
+  focusArea: string | null;
+}
+
+export function subscribeMeta(uid: string, onData: (meta: Meta) => void, onError: ErrorHandler): () => void {
+  return onSnapshot(doc(db, 'users', uid, 'meta', 'settings'), (snap) => {
+    const data = snap.data() ?? {};
+    onData({
+      focusMonth: typeof data.focusMonth === 'string' && /^\d{4}-\d{2}$/.test(data.focusMonth) ? data.focusMonth : null,
+      focusArea: typeof data.focusArea === 'string' ? data.focusArea : null,
+    });
+  }, onError);
+}
+
+export function setFocus(uid: string, month: string, area: string | null): Promise<void> {
+  return setDoc(doc(db, 'users', uid, 'meta', 'settings'), {
+    focusMonth: area ? month : null,
+    focusArea: area,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
 }

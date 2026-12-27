@@ -2,14 +2,14 @@ import { User } from 'firebase/auth';
 import { onAuthChange, loginWithGoogle, logout } from './auth';
 import { showToast, openOverlay, closeOverlay, textEl, button, guardImeEnter } from './ui';
 import { submitFeedback } from './feedback';
-import { todayKey, dateKey, labelOf, daysInMonth, hashString, parseKey } from './dates';
+import { todayKey, dateKey, labelOf, daysInMonth, hashString, parseKey, addDays } from './dates';
 import {
   TIMINGS, TIMING_LABEL, DEFAULT_ITEMS, DEFAULT_PERIODIC, INTERVAL_OPTIONS, TIPS, ACHIEVE_RATE,
 } from './templates';
 import {
   subscribeItems, createItem, updateItem, deleteItem,
   subscribePeriodic, createPeriodic, updatePeriodic, markPeriodicDone, deletePeriodic,
-  subscribeDays, setCheck, seedTemplates,
+  subscribeDays, setCheck, seedTemplates, applyPlan, subscribeMeta, setFocus, Meta,
 } from './store';
 import {
   rateOf, isAchieved, currentStreak, bestStreak, periodicInfo, sortPeriodic, PeriodicInfo,
@@ -19,7 +19,8 @@ import { announceRankUp, renderRankCard } from './wakuwaku';
 import { XP_HINT, computeRank } from './totonoe-waku';
 import { initClickTracking } from './analytics';
 import { HeatLevel, YEAR_WEEKS, buildWeeks, renderYearHeatmap, summarizeWeeks } from './year-heatmap';
-import { AreaSummary, LOOK_GOOD, areaDef, areaOf, lookHeadline, summarizeAreas } from './look-points';
+import { AreaSummary, LOOK_AREAS, LOOK_GOOD, LookArea, areaDef, areaOf, lookHeadline, summarizeAreas } from './look-points';
+import { CARE_SETS, CareSet, buildSetPlan, describePlan, nightBeforeItems } from './care-set';
 
 initClickTracking();
 
@@ -52,6 +53,10 @@ const todayGroups = $('today-groups');
 const lookMap = $('look-map');
 const lookHeadlineEl = $('look-headline');
 const lookList = $('look-list');
+const lookTheme = $('look-theme');
+const lookSets = $('look-sets');
+const btnNight = $<HTMLButtonElement>('btn-night');
+const keepList = $('keep-list');
 const todayEmpty = $('today-empty');
 const btnSeed = $<HTMLButtonElement>('btn-seed');
 
@@ -109,7 +114,7 @@ const btnFeedbackSend = $<HTMLButtonElement>('btn-feedback-send');
 // ============================================================
 type Tab = 'today' | 'periodic' | 'record' | 'items';
 /** チェックモーダルの中身：ある日の全項目 or 外出前クイック点検 */
-type CheckMode = { kind: 'day'; date: string } | { kind: 'quick' };
+type CheckMode = { kind: 'day'; date: string } | { kind: 'quick' } | { kind: 'night' };
 
 interface State {
   uid: string | null;
@@ -117,6 +122,7 @@ interface State {
   items: CareItem[];
   periodic: PeriodicItem[];
   days: Map<string, DayLog>;
+  meta: Meta;
   loaded: { items: boolean; periodic: boolean; days: boolean };
   tab: Tab;
   viewYear: number;
@@ -136,6 +142,7 @@ const state: State = {
   items: [],
   periodic: [],
   days: new Map(),
+  meta: { focusMonth: null, focusArea: null },
   loaded: { items: false, periodic: false, days: false },
   tab: 'today',
   viewYear: now.getFullYear(),
@@ -195,9 +202,11 @@ async function withLock(key: string, fn: () => Promise<void>, errorMessage = '�
   }
 }
 
-function askConfirm(title: string, text: string, action: () => Promise<void>): void {
+function askConfirm(title: string, text: string, action: () => Promise<void>, okLabel = '削除する', danger = true): void {
   confirmTitle.textContent = title;
   confirmText.textContent = text;
+  btnConfirmOk.textContent = okLabel;
+  btnConfirmOk.className = `btn ${danger ? 'btn--danger' : 'btn--primary'}`;
   state.confirmAction = action;
   openOverlay(confirmOverlay);
   btnConfirmCancel.focus();
@@ -324,7 +333,7 @@ const PERIODIC_SHORT: Record<string, string> = {
   over: '周期ケア 過ぎています', soon: '周期ケア そろそろ', none: '周期ケア 未記録', ok: '周期ケア OK',
 };
 
-function lookRow(a: AreaSummary, focusId: string | null): HTMLElement {
+function lookRow(a: AreaSummary, focusId: string | null, theme: LookArea | null): HTMLElement {
   const li = document.createElement('li');
   const empty = a.score < 0;
   const good = !empty && (a.fresh || a.score >= LOOK_GOOD);
@@ -335,6 +344,7 @@ function lookRow(a: AreaSummary, focusId: string | null): HTMLElement {
   const head = document.createElement('div');
   head.className = 'look__head';
   head.appendChild(textEl('span', 'look__name', a.def.label));
+  if (a.def.id === theme) head.firstElementChild?.appendChild(textEl('span', 'look__badge', '今月のテーマ'));
 
   if (empty) {
     head.appendChild(textEl('span', 'look__value', 'まだ点検なし'));
@@ -383,7 +393,122 @@ function renderLookMap(): void {
   lookHeadlineEl.textContent = head.text;
   lookHeadlineEl.className = `look__headline look__headline--${head.kind}`;
   const focusId = head.focus?.def.id ?? null;
-  lookList.replaceChildren(...list.map((a) => lookRow(a, focusId)));
+  const theme = currentTheme();
+  lookList.replaceChildren(...list.map((a) => lookRow(a, focusId, theme)));
+  renderTheme(theme);
+  renderSets();
+}
+
+const thisMonth = (): string => todayKey().slice(0, 7);
+
+/** 今月のテーマ（先月以前に決めたものは無効） */
+function currentTheme(): LookArea | null {
+  const { focusMonth, focusArea } = state.meta;
+  if (focusMonth !== thisMonth()) return null;
+  return LOOK_AREAS.some((d) => d.id === focusArea) ? focusArea as LookArea : null;
+}
+
+function renderTheme(theme: LookArea | null): void {
+  const head = document.createElement('div');
+  head.className = 'look__theme-head';
+  head.append(
+    textEl('span', 'look__theme-label', '今月のテーマ'),
+    textEl('span', 'look__theme-value', theme ? areaDef(theme).label : 'まだ決めていません'),
+  );
+  const chips = document.createElement('div');
+  chips.className = 'chips look__theme-chips';
+  const lockKey = 'theme';
+  LOOK_AREAS.forEach((d) => {
+    const active = theme === d.id;
+    const b = button(d.label, `chip${active ? ' is-active' : ''}`, () => {
+      const uid = state.uid;
+      if (!uid) return;
+      void withLock(lockKey, () => setFocus(uid, thisMonth(), active ? null : d.id)).then((ok) => {
+        if (ok) showToast(active ? '今月のテーマを外しました' : `今月のテーマを「${d.label}」にしました`);
+      });
+    });
+    b.setAttribute('aria-pressed', String(active));
+    b.disabled = state.pending.has(lockKey);
+    chips.appendChild(b);
+  });
+  const hint = textEl('p', 'look__theme-hint', theme
+    ? `1か月は「${areaDef(theme).label}」にしぼりましょう。習慣になったら、来月は次の場所へ。`
+    : '一度に一つずつ。1か月に1か所だけ選んで、習慣になってから次に進みます。');
+  lookTheme.replaceChildren(head, chips, hint);
+}
+
+/** セットの中身がすべて入っているか */
+const setApplied = (set: CareSet): boolean => buildSetPlan(set, state.items, state.periodic).length === 0;
+
+function renderSets(): void {
+  const title = textEl('h3', 'look-sets__title', 'セットでまとめて入れる');
+  const cards = CARE_SETS.map((set) => {
+    const card = document.createElement('div');
+    const applied = setApplied(set);
+    card.className = `look-set${applied ? ' is-applied' : ''}`;
+    card.append(textEl('p', 'look-set__name', set.name), textEl('p', 'look-set__lead', set.lead));
+    const list = document.createElement('ul');
+    list.className = 'look-set__items';
+    set.daily.forEach((d) => list.appendChild(textEl('li', '', `${TIMING_LABEL[d.timing]}：${d.title}`)));
+    set.periodic.forEach((p) => list.appendChild(textEl('li', '', `${p.intervalDays}日おき：${p.title}`)));
+    card.appendChild(list);
+    if (set.tools.length > 0) card.appendChild(textEl('p', 'look-set__tools', `あると便利：${set.tools.join('、')}`));
+    if (set.note) card.appendChild(textEl('p', 'look-set__note', set.note));
+    const lockKey = `set:${set.id}`;
+    const btn = button(applied ? '入っています' : 'このセットを入れる', `btn btn--sm ${applied ? 'btn--ghost' : 'btn--primary'}`, () => confirmApplySet(set));
+    btn.disabled = applied || state.pending.has(lockKey);
+    card.appendChild(btn);
+    return card;
+  });
+  lookSets.replaceChildren(title, ...cards);
+}
+
+function confirmApplySet(set: CareSet): void {
+  const steps = buildSetPlan(set, state.items, state.periodic);
+  if (steps.length === 0) return;
+  askConfirm(`${set.name}を入れますか？`, describePlan(steps), async () => {
+    const uid = state.uid;
+    if (!uid) return;
+    // 確認中に項目が変わっていても、最新の状態で作り直す
+    const fresh = buildSetPlan(set, state.items, state.periodic);
+    if (fresh.length === 0) return;
+    const ok = await withLock(`set:${set.id}`, () => applyPlan(uid, fresh));
+    if (ok) showToast(`${set.name}を入れました。「項目」と「周期ケア」で編集できます`);
+  }, '入れる', false);
+}
+
+// ============================================================
+// 続けられた手入れ（直近30日のチェック回数）
+// ============================================================
+const KEEP_DAYS = 30;
+
+function renderKeep(): void {
+  const today = todayKey();
+  const counts = new Map<string, number>();
+  for (let i = 0; i < KEEP_DAYS; i++) {
+    state.days.get(addDays(today, -i))?.done.forEach((id) => counts.set(id, (counts.get(id) ?? 0) + 1));
+  }
+  const rows = state.items
+    .map((it) => ({ it, n: counts.get(it.id) ?? 0 }))
+    .filter((r) => r.n > 0)
+    .sort((a, b) => b.n - a.n || a.it.createdAt - b.it.createdAt)
+    .slice(0, 5);
+  const periodicDone = state.periodic.filter((p) => p.lastDone && p.lastDone > addDays(today, -KEEP_DAYS)).length;
+  if (rows.length === 0) {
+    keepList.replaceChildren(textEl('p', 'keep__empty', 'チェックすると、ここに続けられた手入れが並びます。'));
+    return;
+  }
+  const total = Array.from(counts.values()).reduce((a, b) => a + b, 0);
+  const summary = textEl('p', 'keep__summary', `直近30日で手入れを${total}回${periodicDone > 0 ? `、周期ケアを${periodicDone}種類` : ''}続けられました`);
+  const list = document.createElement('ol');
+  list.className = 'keep__list';
+  rows.forEach(({ it, n }) => {
+    const li = document.createElement('li');
+    li.className = 'keep__row';
+    li.append(textEl('span', 'keep__title', it.title), textEl('span', 'keep__count', `${n}回`));
+    list.appendChild(li);
+  });
+  keepList.replaceChildren(summary, list);
 }
 
 function periodicRow(item: PeriodicItem, compact = false): HTMLElement {
@@ -481,6 +606,7 @@ function renderRecord(): void {
   btnNextMonth.disabled = isCurrent || new Date(y, m + 1, 1) > new Date();
   statMonth.textContent = String(achievedDays);
   renderYearMap();
+  renderKeep();
   statRate.textContent = `${countedDays ? Math.round((rateSum / countedDays) * 100) : 0}%`;
 }
 
@@ -549,6 +675,29 @@ function renderItems(): void {
 function renderCheckModal(): void {
   const mode = state.checkMode;
   if (!mode) return;
+  if (mode.kind === 'night') {
+    const rows = nightBeforeItems(state.periodic);
+    checkModalTitle.textContent = '大事な日の前の晩';
+    checkModalSub.textContent = '仕事や面接の前の晩は、この3つだけ先に。当日の朝は外出前クイック点検で足ります。';
+    const found = rows.filter((r) => r.item);
+    if (found.length === 0) {
+      const set = CARE_SETS[0];
+      checkModalBody.replaceChildren(
+        textEl('p', 'empty-state', `「${set.name}」を入れると、ここに爪・シャツのシワ・靴の3つが並びます。`),
+        button('セットを見る', 'btn btn--primary', () => {
+          closeCheckModal();
+          state.tab = 'today';
+          renderTabs();
+          lookSets.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }),
+      );
+      return;
+    }
+    checkModalBody.replaceChildren(...rows.map((r) => (r.item
+      ? periodicRow(r.item, true)
+      : textEl('p', 'night__missing', `${r.label}：周期ケアにまだありません`))));
+    return;
+  }
   if (mode.kind === 'quick') {
     const today = todayKey();
     const list = itemsOf('out');
@@ -776,6 +925,7 @@ btnFab.addEventListener('click', () => {
 });
 btnAddItemInline.addEventListener('click', () => openItemModal(null));
 btnQuick.addEventListener('click', () => openCheckModal({ kind: 'quick' }));
+btnNight.addEventListener('click', () => openCheckModal({ kind: 'night' }));
 
 btnSeed.addEventListener('click', async () => {
   const uid = state.uid;
@@ -927,6 +1077,10 @@ function onLogin(user: User): void {
       state.loaded.days = true;
       renderAll();
     }, onLoadError),
+    subscribeMeta(user.uid, (meta) => {
+      state.meta = meta;
+      renderAll();
+    }, onLoadError),
   ];
   renderAll();
 }
@@ -938,6 +1092,7 @@ function onLogout(): void {
   state.items = [];
   state.periodic = [];
   state.days = new Map();
+  state.meta = { focusMonth: null, focusArea: null };
   state.loaded = { items: false, periodic: false, days: false };
   [itemOverlay, periodicOverlay, checkOverlay, confirmOverlay].forEach(closeOverlay);
   state.checkMode = null;
