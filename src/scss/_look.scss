@@ -1,0 +1,129 @@
+// ===== 清潔感マップ（人がよく見る7か所） =====
+.look {
+  margin-bottom: $spacing-md;
+
+  &__eyebrow {
+    font-size: $font-size-xs;
+    font-weight: 700;
+    color: $color-primary-ink;
+  }
+
+  &__title {
+    font-size: $font-size-lg;
+    font-weight: 800;
+    margin-bottom: $spacing-sm;
+  }
+
+  &__headline {
+    font-size: $font-size-sm;
+    line-height: 1.7;
+    padding: $spacing-sm $spacing-md;
+    border-radius: $radius-md;
+    background: $color-surface-2;
+    margin-bottom: $spacing-md;
+
+    &--weak,
+    &--empty {
+      background: #fff8ec;
+      color: #7a4f08;
+    }
+
+    &--good {
+      color: $color-primary-ink;
+      font-weight: 700;
+    }
+  }
+
+  &__list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  &__row {
+    padding-left: 10px;
+    border-left: 3px solid $color-border;
+
+    &.is-good { border-left-color: $color-primary; }
+    &.is-weak { border-left-color: $color-soon; }
+    &.is-empty { border-left-color: $color-surface-3; }
+    &.is-focus { border-left-color: $color-over; }
+  }
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: $spacing-sm;
+  }
+
+  &__name {
+    font-size: $font-size-base;
+    font-weight: 800;
+  }
+
+  &__value {
+    flex-shrink: 0;
+    font-size: $font-size-xs;
+    font-weight: 700;
+    color: $color-text-muted;
+
+    .is-good & { color: $color-primary-ink; }
+    .is-weak & { color: $color-soon; }
+    .is-focus & { color: $color-over; }
+  }
+
+  &__bar {
+    margin-top: 4px;
+    height: 6px;
+    border-radius: 999px;
+    background: $color-surface-2;
+    overflow: hidden;
+
+    span {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: $color-soon;
+
+      .is-good & { background: $color-primary; }
+      .is-focus & { background: $color-over; }
+    }
+  }
+
+  &__hint {
+    margin-top: 3px;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.6;
+    word-break: break-word;
+  }
+
+  &__add {
+    margin-top: 6px;
+    white-space: normal;
+    text-align: left;
+  }
+
+  &__note {
+    margin-top: $spacing-md;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.6;
+  }
+}
+
+// 項目タブで、その項目が7か所のどこにあたるか
+.look-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: $color-surface-2;
+  color: $color-primary-ink;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
