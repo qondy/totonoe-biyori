@@ -19,6 +19,7 @@ import { announceRankUp, renderRankCard } from './wakuwaku';
 import { XP_HINT, computeRank } from './totonoe-waku';
 import { initClickTracking } from './analytics';
 import { HeatLevel, YEAR_WEEKS, buildWeeks, renderYearHeatmap, summarizeWeeks } from './year-heatmap';
+import { AreaSummary, LOOK_GOOD, areaDef, areaOf, lookHeadline, summarizeAreas } from './look-points';
 
 initClickTracking();
 
@@ -48,6 +49,9 @@ const tipText = $('tip-text');
 const todayDue = $('today-due');
 const todayDueList = $('today-due-list');
 const todayGroups = $('today-groups');
+const lookMap = $('look-map');
+const lookHeadlineEl = $('look-headline');
+const lookList = $('look-list');
 const todayEmpty = $('today-empty');
 const btnSeed = $<HTMLButtonElement>('btn-seed');
 
@@ -309,6 +313,77 @@ function renderToday(): void {
     .map((t) => ({ t, list: itemsOf(t) }))
     .filter((g) => g.list.length > 0)
     .map((g) => groupBlock(today, g.t, g.list)));
+
+  renderLookMap();
+}
+
+// ============================================================
+// 清潔感マップ（人がよく見る7か所）
+// ============================================================
+const PERIODIC_SHORT: Record<string, string> = {
+  over: '周期ケア 過ぎています', soon: '周期ケア そろそろ', none: '周期ケア 未記録', ok: '周期ケア OK',
+};
+
+function lookRow(a: AreaSummary, focusId: string | null): HTMLElement {
+  const li = document.createElement('li');
+  const empty = a.score < 0;
+  const good = !empty && (a.fresh || a.score >= LOOK_GOOD);
+  li.className = `look__row${empty ? ' is-empty' : good ? ' is-good' : ' is-weak'}${a.def.id === focusId ? ' is-focus' : ''}`;
+
+  const main = document.createElement('div');
+  main.className = 'look__main';
+  const head = document.createElement('div');
+  head.className = 'look__head';
+  head.appendChild(textEl('span', 'look__name', a.def.label));
+
+  if (empty) {
+    head.appendChild(textEl('span', 'look__value', 'まだ点検なし'));
+    main.append(head, textEl('p', 'look__hint', `人が見るのは：${a.def.hint}`));
+    const lockKey = `look:${a.def.id}`;
+    const { title, timing } = a.def.suggest;
+    const add = button(`＋「${title}」を${TIMING_LABEL[timing]}に追加`, 'btn btn--ghost btn--sm look__add', () => {
+      const uid = state.uid;
+      if (!uid) return;
+      void withLock(lockKey, () => createItem(uid, title, timing)).then((ok) => {
+        if (ok) showToast(`「${title}」を${TIMING_LABEL[timing]}のチェックに追加しました`);
+      });
+    });
+    add.disabled = state.pending.has(lockKey);
+    main.appendChild(add);
+    li.appendChild(main);
+    return li;
+  }
+
+  const parts: string[] = [];
+  if (a.fresh) parts.push('今日から');
+  else if (a.rate !== null) parts.push(`${Math.round(a.rate * 100)}%`);
+  if (a.periodicStatus) parts.push(PERIODIC_SHORT[a.periodicStatus]);
+  head.appendChild(textEl('span', 'look__value', parts.join('・')));
+  main.appendChild(head);
+
+  const bar = document.createElement('div');
+  bar.className = 'look__bar';
+  const fill = document.createElement('span');
+  fill.style.width = `${Math.round(Math.max(0, a.score) * 100)}%`;
+  bar.appendChild(fill);
+  main.appendChild(bar);
+
+  const names = [...a.items.map((i) => i.title), ...a.periodic.map((p) => p.title)];
+  main.appendChild(textEl('p', 'look__hint', names.join('・')));
+  li.appendChild(main);
+  return li;
+}
+
+function renderLookMap(): void {
+  const show = allLoaded() && (state.items.length > 0 || state.periodic.length > 0);
+  lookMap.classList.toggle('hidden', !show);
+  if (!show) return;
+  const list = summarizeAreas(state.items, state.periodic, state.days);
+  const head = lookHeadline(list);
+  lookHeadlineEl.textContent = head.text;
+  lookHeadlineEl.className = `look__headline look__headline--${head.kind}`;
+  const focusId = head.focus?.def.id ?? null;
+  lookList.replaceChildren(...list.map((a) => lookRow(a, focusId)));
 }
 
 function periodicRow(item: PeriodicItem, compact = false): HTMLElement {
@@ -452,7 +527,12 @@ function renderItems(): void {
     list.forEach((it) => {
       const row = document.createElement('div');
       row.className = 'item-row';
-      row.appendChild(textEl('span', 'item-row__title', it.title));
+      const titleWrap = document.createElement('span');
+      titleWrap.className = 'item-row__title';
+      titleWrap.appendChild(document.createTextNode(it.title));
+      const area = areaOf(it.title);
+      if (area) titleWrap.appendChild(textEl('span', 'look-tag', areaDef(area).label));
+      row.appendChild(titleWrap);
       const actions = document.createElement('div');
       actions.className = 'item-row__actions';
       actions.append(
