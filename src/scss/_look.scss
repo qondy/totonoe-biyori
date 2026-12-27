@@ -127,3 +127,172 @@
   vertical-align: 2px;
   white-space: nowrap;
 }
+
+// 今月のテーマ
+.look__theme {
+  margin-bottom: $spacing-md;
+  padding: $spacing-sm $spacing-md;
+  border-radius: $radius-md;
+  border: 1px dashed $color-surface-3;
+}
+
+.look__theme-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-sm;
+  margin-bottom: 6px;
+}
+
+.look__theme-label {
+  font-size: $font-size-xs;
+  font-weight: 700;
+  color: $color-text-muted;
+}
+
+.look__theme-value {
+  font-size: $font-size-base;
+  font-weight: 800;
+  color: $color-primary-ink;
+}
+
+.look__theme-chips {
+  margin-bottom: 4px;
+
+  .chip {
+    padding: 5px 10px;
+    font-size: $font-size-xs;
+  }
+}
+
+.look__theme-hint {
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+  line-height: 1.6;
+}
+
+.look__badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: $color-primary;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 2px;
+}
+
+// セット
+.look-sets {
+  margin-top: $spacing-md;
+  padding-top: $spacing-md;
+  border-top: 1px solid $color-border;
+
+  &__title {
+    font-size: $font-size-base;
+    font-weight: 800;
+    margin-bottom: $spacing-sm;
+  }
+}
+
+.look-set {
+  padding: $spacing-md;
+  border-radius: $radius-md;
+  background: $color-surface-2;
+  margin-bottom: $spacing-sm;
+
+  &.is-applied {
+    opacity: 0.75;
+  }
+
+  &__name {
+    font-size: $font-size-base;
+    font-weight: 800;
+  }
+
+  &__lead {
+    margin-top: 2px;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.6;
+  }
+
+  &__items {
+    margin: $spacing-sm 0;
+    padding-left: 1.2em;
+    list-style: disc;
+    font-size: $font-size-sm;
+    line-height: 1.7;
+  }
+
+  &__tools,
+  &__note {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.6;
+    margin-bottom: $spacing-sm;
+  }
+
+  &__note {
+    color: #7a4f08;
+  }
+}
+
+// 前の晩の点検ボタン
+.quick-btn--sub {
+  margin-top: $spacing-sm;
+  padding: 9px $spacing-md;
+  border-width: 1px;
+  font-size: $font-size-sm;
+}
+
+.night__missing {
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  padding: $spacing-sm 0;
+}
+
+// 確認ダイアログで箇条書きを改行して見せる
+#confirm-dialog-text {
+  white-space: pre-line;
+}
+
+// 続けられた手入れ
+.keep {
+  &__summary {
+    font-size: $font-size-sm;
+    font-weight: 700;
+    color: $color-primary-ink;
+    margin-bottom: $spacing-sm;
+  }
+
+  &__list {
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    justify-content: space-between;
+    gap: $spacing-sm;
+    padding: 6px 0;
+    border-top: 1px solid $color-border;
+    font-size: $font-size-sm;
+  }
+
+  &__title {
+    min-width: 0;
+    word-break: break-word;
+  }
+
+  &__count {
+    flex-shrink: 0;
+    font-weight: 800;
+    color: $color-primary-ink;
+  }
+
+  &__empty {
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+  }
+}
