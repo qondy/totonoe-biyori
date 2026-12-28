@@ -18,10 +18,12 @@ import {
 import { CareItem, DayLog, PeriodicItem, Timing } from './types';
 import { announceRankUp, renderRankCard } from './wakuwaku';
 import { XP_HINT, computeRank } from './totonoe-waku';
-import { initClickTracking } from './analytics';
+import { initClickTracking, track } from './analytics';
 import { HeatLevel, YEAR_WEEKS, buildWeeks, renderYearHeatmap, summarizeWeeks } from './year-heatmap';
 import { AreaSummary, LOOK_AREAS, LOOK_GOOD, LookArea, areaDef, areaOf, lookHeadline, summarizeAreas } from './look-points';
 import { CARE_SETS, CareSet, buildSetPlan, careSet, describePlan, nightBeforeItems } from './care-set';
+import { db } from './firebase';
+import { mountPushPanel, forgetPushOnLogout } from './webpush';
 
 initClickTracking();
 
@@ -37,6 +39,7 @@ const userAvatar = $<HTMLImageElement>('user-avatar');
 const userName = $('user-name');
 const btnGoogleLogin = $<HTMLButtonElement>('btn-google-login');
 const btnLogout = $<HTMLButtonElement>('btn-logout');
+const pushBox = $('push-box');
 
 const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tabs__btn'));
 const panels = Array.from(document.querySelectorAll<HTMLElement>('.panel'));
@@ -1186,12 +1189,19 @@ btnGoogleLogin.addEventListener('click', async () => {
   }
 });
 
+let loggingOut = false;
 btnLogout.addEventListener('click', async () => {
+  if (loggingOut) return;
+  loggingOut = true;
   try {
+    // この端末に前の人の通知が届き続けないよう、ログアウトの前に通知の登録を外す
+    if (state.uid) await forgetPushOnLogout(db, state.uid);
     await logout();
   } catch (err) {
     console.error(err);
     showToast('ログアウトに失敗しました');
+  } finally {
+    loggingOut = false;
   }
 });
 
@@ -1199,6 +1209,8 @@ const onLoadError = (err: Error): void => {
   console.error(err);
   showToast('データの読み込みに失敗しました。再読み込みしてください');
 };
+
+let unmountPush: (() => void) | null = null;
 
 function onLogin(user: User): void {
   state.uid = user.uid;
@@ -1230,12 +1242,22 @@ function onLogin(user: User): void {
       renderAll();
     }, onLoadError),
   ];
+  unmountPush?.();
+  unmountPush = mountPushPanel({
+    box: pushBox,
+    db,
+    user,
+    description: '毎晩21時ごろ、今日のチェックや夜のチェックがまだのときにお知らせします。',
+    onTrack: (name) => track(name),
+  });
   renderAll();
 }
 
 function onLogout(): void {
   state.unsubscribes.forEach((u) => u());
   state.unsubscribes = [];
+  unmountPush?.();
+  unmountPush = null;
   state.uid = null;
   state.items = [];
   state.periodic = [];
