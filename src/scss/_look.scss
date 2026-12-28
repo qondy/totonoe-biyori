@@ -411,3 +411,145 @@
     color: $color-text-muted;
   }
 }
+
+// 堂々と見せる練習
+.doudou {
+  margin-bottom: $spacing-md;
+
+  &__count {
+    font-size: $font-size-sm;
+    font-weight: 700;
+    color: $color-primary-ink;
+    margin-bottom: $spacing-xs;
+  }
+
+  &__row {
+    align-items: flex-start;
+
+    .check__box { margin-top: 2px; }
+  }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__title {
+    font-size: $font-size-base;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  &__scene {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: $color-surface-2;
+    color: $color-text-muted;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-align: 1px;
+  }
+
+  &__how {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.6;
+  }
+
+  &__row.is-done &__title {
+    color: $color-primary-ink;
+  }
+
+  &__calm {
+    margin-top: $spacing-sm;
+  }
+
+  &__first {
+    margin-top: $spacing-md;
+  }
+
+  &__field {
+    margin-bottom: $spacing-sm;
+
+    .kaizen__note-input { width: 100%; }
+  }
+
+  &__field-label {
+    display: block;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    margin-bottom: 2px;
+  }
+}
+
+// 呼吸ガイド
+.breath {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-sm;
+  padding: $spacing-md 0;
+
+  &__circle {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: rgba($color-primary, 0.18);
+    border: 3px solid $color-primary;
+    transform: scale(0.6);
+    transition-property: transform;
+    transition-timing-function: ease-in-out;
+    transition-duration: 4s;
+
+    &.is-in { transform: scale(1); }
+  }
+
+  &__phase {
+    font-size: $font-size-base;
+    font-weight: 800;
+    text-align: center;
+  }
+
+  &__count {
+    font-size: $font-size-2xl;
+    font-weight: 800;
+    color: $color-primary-ink;
+    min-height: 1.2em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .breath__circle { transition: none; }
+}
+
+.calm__tips {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+  margin-top: $spacing-sm;
+
+  li {
+    padding: $spacing-sm $spacing-md;
+    border-radius: $radius-md;
+    background: $color-surface-2;
+  }
+}
+
+.calm__tip-title {
+  display: block;
+  font-weight: 800;
+  font-size: $font-size-sm;
+}
+
+.calm__tip-how {
+  display: block;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+  line-height: 1.6;
+}
