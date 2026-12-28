@@ -5,13 +5,19 @@
 @import 'heatmap';
 @import 'look';
 @import 'wakuwaku';
+@import 'webpush';
 
 :root {
   --waku-accent: #117a65;
+  --webpush-accent: #117a65;
 }
 
 .waku-rank {
   margin-bottom: 16px;
+}
+
+.push-box {
+  margin-top: 24px;
 }
 
 /* iOS Safari: inputへのフォーカス時の自動拡大を防ぐ(16px未満だと発生) */
