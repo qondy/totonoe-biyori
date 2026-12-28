@@ -88,7 +88,13 @@ export function subscribeDays(uid: string, onData: (days: Map<string, DayLog>) =
       }
       const total = typeof data.total === 'number' && data.total > 0 ? Math.floor(data.total) : 0;
       const note = typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 200) : undefined;
-      map.set(d.id, { date: d.id, done, total, note });
+      const practice = new Set<string>();
+      if (data.practice && typeof data.practice === 'object') {
+        Object.entries(data.practice as Record<string, unknown>).forEach(([k, v]) => {
+          if (v === true) practice.add(k);
+        });
+      }
+      map.set(d.id, { date: d.id, done, total, note, practice });
     });
     onData(map);
   }, onError);
@@ -160,6 +166,10 @@ export interface Meta {
   kaizenIndex: number | null;
   /** 今のステップを始めた日（YYYY-MM-DD） */
   kaizenStart: string | null;
+  /** 初対面の最初の一言 */
+  firstIntro: string;
+  /** 会議の最初の発言 */
+  firstMeeting: string;
 }
 
 export function subscribeMeta(uid: string, onData: (meta: Meta) => void, onError: ErrorHandler): () => void {
@@ -170,6 +180,8 @@ export function subscribeMeta(uid: string, onData: (meta: Meta) => void, onError
       focusArea: typeof data.focusArea === 'string' ? data.focusArea : null,
       kaizenIndex: Number.isInteger(data.kaizenIndex) && data.kaizenIndex >= 0 ? data.kaizenIndex : null,
       kaizenStart: isDateKey(data.kaizenStart) ? data.kaizenStart : null,
+      firstIntro: typeof data.firstIntro === 'string' ? data.firstIntro.slice(0, 200) : '',
+      firstMeeting: typeof data.firstMeeting === 'string' ? data.firstMeeting.slice(0, 200) : '',
     });
   }, onError);
 }
@@ -194,6 +206,22 @@ export function setKaizen(uid: string, index: number | null, start: string | nul
 export function setNote(uid: string, date: string, note: string): Promise<void> {
   return setDoc(doc(db, 'users', uid, 'days', date), {
     note: note ? note.slice(0, 200) : deleteField(),
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+}
+
+/** 堂々と見せる練習のチェックを付け外しする（ととのった日の判定には入れない） */
+export function setPractice(uid: string, date: string, id: string, on: boolean): Promise<void> {
+  return setDoc(doc(db, 'users', uid, 'days', date), {
+    practice: { [id]: on ? true : deleteField() },
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+}
+
+export function setFirstLines(uid: string, intro: string, meeting: string): Promise<void> {
+  return setDoc(doc(db, 'users', uid, 'meta', 'settings'), {
+    firstIntro: intro.slice(0, 200),
+    firstMeeting: meeting.slice(0, 200),
     updatedAt: serverTimestamp(),
   }, { merge: true });
 }

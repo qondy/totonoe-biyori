@@ -10,7 +10,9 @@ import {
   subscribeItems, createItem, updateItem, deleteItem,
   subscribePeriodic, createPeriodic, updatePeriodic, markPeriodicDone, deletePeriodic,
   subscribeDays, setCheck, seedTemplates, applyPlan, subscribeMeta, setFocus, Meta, setKaizen, setNote,
+  setPractice, setFirstLines,
 } from './store';
+import { BREATH, CALM_TIPS, PRACTICES } from './doudou';
 import { KAIZEN_DAYS, KAIZEN_LEAD, KAIZEN_STEPS } from './kaizen';
 import {
   rateOf, isAchieved, currentStreak, bestStreak, periodicInfo, sortPeriodic, PeriodicInfo, daysBetween,
@@ -63,6 +65,8 @@ const btnNight = $<HTMLButtonElement>('btn-night');
 const keepList = $('keep-list');
 const kaizenEl = $('kaizen');
 const kaizenBody = $('kaizen-body');
+const doudouEl = $('doudou');
+const doudouBody = $('doudou-body');
 const todayEmpty = $('today-empty');
 const btnSeed = $<HTMLButtonElement>('btn-seed');
 
@@ -120,7 +124,7 @@ const btnFeedbackSend = $<HTMLButtonElement>('btn-feedback-send');
 // ============================================================
 type Tab = 'today' | 'periodic' | 'record' | 'items';
 /** チェックモーダルの中身：ある日の全項目 or 外出前クイック点検 */
-type CheckMode = { kind: 'day'; date: string } | { kind: 'quick' } | { kind: 'night' };
+type CheckMode = { kind: 'day'; date: string } | { kind: 'quick' } | { kind: 'night' } | { kind: 'calm' };
 
 interface State {
   uid: string | null;
@@ -148,7 +152,7 @@ const state: State = {
   items: [],
   periodic: [],
   days: new Map(),
-  meta: { focusMonth: null, focusArea: null, kaizenIndex: null, kaizenStart: null },
+  meta: { focusMonth: null, focusArea: null, kaizenIndex: null, kaizenStart: null, firstIntro: '', firstMeeting: '' },
   loaded: { items: false, periodic: false, days: false },
   tab: 'today',
   viewYear: now.getFullYear(),
@@ -331,6 +335,7 @@ function renderToday(): void {
 
   renderLookMap();
   renderKaizen();
+  renderDoudou();
 }
 
 // ============================================================
@@ -629,6 +634,176 @@ function renderKaizen(): void {
 }
 
 // ============================================================
+// 堂々と見せる練習
+// ============================================================
+let firstDraft: { intro: string; meeting: string } | null = null;
+
+function renderDoudou(): void {
+  const show = allLoaded() && state.uid !== null;
+  doudouEl.classList.toggle('hidden', !show);
+  if (!show) return;
+  // 入力中は再描画で消さない
+  if (doudouBody.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
+
+  const uid = state.uid as string;
+  const today = todayKey();
+  const doneSet = state.days.get(today)?.practice ?? new Set<string>();
+  const doneN = PRACTICES.filter((p) => doneSet.has(p.id)).length;
+
+  const head = textEl('p', 'doudou__count', doneN === 0
+    ? '今日から試せる小さな練習です。できたものをタップ'
+    : doneN === PRACTICES.length ? `今日は${doneN}つ全部できました` : `今日できた練習 ${doneN}/${PRACTICES.length}`);
+
+  const list = document.createElement('div');
+  list.className = 'doudou__list';
+  PRACTICES.forEach((p) => {
+    const done = doneSet.has(p.id);
+    const lockKey = `practice:${today}:${p.id}`;
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `check doudou__row${done ? ' is-done' : ''}`;
+    row.setAttribute('role', 'checkbox');
+    row.setAttribute('aria-checked', String(done));
+    row.disabled = state.pending.has(lockKey);
+    const box = document.createElement('span');
+    box.className = 'check__box';
+    box.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'doudou__text';
+    const titleLine = textEl('span', 'doudou__title', p.title);
+    titleLine.appendChild(textEl('span', 'doudou__scene', p.scenes));
+    text.append(titleLine, textEl('span', 'doudou__how', p.how));
+    row.append(box, text);
+    row.addEventListener('click', () => {
+      void withLock(lockKey, () => setPractice(uid, today, p.id, !done));
+    });
+    list.appendChild(row);
+  });
+
+  // 最初の一言
+  const first = document.createElement('div');
+  first.className = 'doudou__first';
+  first.appendChild(textEl('p', 'kaizen__note-label', '最初の一言を決めておく'));
+  const mkInput = (id: string, label: string, value: string, placeholder: string): HTMLInputElement => {
+    const wrap = document.createElement('div');
+    wrap.className = 'doudou__field';
+    const lab = textEl('label', 'doudou__field-label', label);
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 200;
+    input.id = id;
+    input.className = 'kaizen__note-input';
+    input.value = value;
+    input.placeholder = placeholder;
+    lab.setAttribute('for', id);
+    guardImeEnter(input);
+    wrap.append(lab, input);
+    first.appendChild(wrap);
+    return input;
+  };
+  const intro = mkInput('first-intro', '初対面（名前＋一言）', firstDraft?.intro ?? state.meta.firstIntro, '例：山田です。週末はよく走っています');
+  const meeting = mkInput('first-meeting', '会議の最初の発言', firstDraft?.meeting ?? state.meta.firstMeeting, '例：結論から言うと、来週に間に合います');
+  const keepDraft = (): void => { firstDraft = { intro: intro.value, meeting: meeting.value }; };
+  intro.addEventListener('input', keepDraft);
+  meeting.addEventListener('input', keepDraft);
+  const saveFirst = (): void => {
+    const a = intro.value.trim();
+    const b = meeting.value.trim();
+    if (a === state.meta.firstIntro && b === state.meta.firstMeeting) return;
+    void withLock('first-lines', () => setFirstLines(uid, a, b)).then((ok) => {
+      if (ok) {
+        firstDraft = null;
+        showToast('最初の一言を保存しました');
+      }
+    });
+  };
+  [intro, meeting].forEach((el) => el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.defaultPrevented) {
+      e.preventDefault();
+      saveFirst();
+    }
+  }));
+  const saveBtn = button('保存', 'btn btn--ghost btn--sm', saveFirst);
+  saveBtn.disabled = state.pending.has('first-lines');
+  first.appendChild(saveBtn);
+
+  const calm = button('緊張したときに（呼吸ガイド）', 'quick-btn quick-btn--sub doudou__calm', () => openCheckModal({ kind: 'calm' }));
+  const note = textEl('p', 'look__note', '練習のチェックは「ととのった日」の割合には入りません。姿勢や表情は「見た目の改善ステップ」で扱います。');
+  doudouBody.replaceChildren(head, list, calm, first, note);
+}
+
+// 呼吸ガイド（4秒吸って7秒で吐くを2回）
+let breathTimer: number | null = null;
+
+function stopBreath(): void {
+  if (breathTimer !== null) window.clearInterval(breathTimer);
+  breathTimer = null;
+}
+
+function buildCalmModal(): void {
+  stopBreath();
+  checkModalTitle.textContent = '緊張したときに';
+  checkModalSub.textContent = 'その場でできる3つ。まずは長く吐く呼吸から。';
+  const circle = document.createElement('div');
+  circle.className = 'breath__circle';
+  const phase = textEl('p', 'breath__phase', `${BREATH.inhale}秒吸って、${BREATH.exhale}秒で吐く。これを${BREATH.rounds}回`);
+  const count = textEl('p', 'breath__count', '');
+  const start = button('呼吸ガイドを始める', 'btn btn--primary', () => runBreath());
+  const guide = document.createElement('div');
+  guide.className = 'breath';
+  guide.append(circle, phase, count, start);
+
+  const tips = document.createElement('ul');
+  tips.className = 'calm__tips';
+  CALM_TIPS.forEach((t) => {
+    const li = document.createElement('li');
+    li.append(textEl('span', 'calm__tip-title', t.title), textEl('span', 'calm__tip-how', t.how));
+    tips.appendChild(li);
+  });
+  checkModalBody.replaceChildren(guide, tips);
+
+  function runBreath(): void {
+    stopBreath();
+    start.disabled = true;
+    let round = 1;
+    let inhale = true;
+    let left = BREATH.inhale;
+    const show = (): void => {
+      circle.style.transitionDuration = `${inhale ? BREATH.inhale : BREATH.exhale}s`;
+      circle.classList.toggle('is-in', inhale);
+      phase.textContent = `${round}回目：${inhale ? '鼻から吸う' : 'ゆっくり吐く'}`;
+      count.textContent = String(left);
+    };
+    show();
+    breathTimer = window.setInterval(() => {
+      left--;
+      if (left > 0) {
+        count.textContent = String(left);
+        return;
+      }
+      if (inhale) {
+        inhale = false;
+        left = BREATH.exhale;
+      } else if (round < BREATH.rounds) {
+        round++;
+        inhale = true;
+        left = BREATH.inhale;
+      } else {
+        stopBreath();
+        circle.classList.remove('is-in');
+        phase.textContent = 'おつかれさまでした。話すときは、ゆっくりめに';
+        count.textContent = '';
+        start.textContent = 'もう一度';
+        start.disabled = false;
+        return;
+      }
+      show();
+    }, 1000);
+  }
+}
+
+
+// ============================================================
 // 続けられた手入れ（直近30日のチェック回数）
 // ============================================================
 const KEEP_DAYS = 30;
@@ -825,7 +1000,7 @@ function renderItems(): void {
 
 function renderCheckModal(): void {
   const mode = state.checkMode;
-  if (!mode) return;
+  if (!mode || mode.kind === 'calm') return;
   if (mode.kind === 'night') {
     const rows = nightBeforeItems(state.periodic);
     checkModalTitle.textContent = '大事な日の前の晩';
@@ -1052,11 +1227,13 @@ periodicForm.addEventListener('submit', async (e) => {
 // ============================================================
 function openCheckModal(mode: CheckMode): void {
   state.checkMode = mode;
+  if (mode.kind === 'calm') buildCalmModal();
   renderCheckModal();
   openOverlay(checkOverlay);
 }
 
 function closeCheckModal(): void {
+  stopBreath();
   state.checkMode = null;
   closeOverlay(checkOverlay);
 }
@@ -1262,7 +1439,7 @@ function onLogout(): void {
   state.items = [];
   state.periodic = [];
   state.days = new Map();
-  state.meta = { focusMonth: null, focusArea: null, kaizenIndex: null, kaizenStart: null };
+  state.meta = { focusMonth: null, focusArea: null, kaizenIndex: null, kaizenStart: null, firstIntro: '', firstMeeting: '' };
   state.loaded = { items: false, periodic: false, days: false };
   [itemOverlay, periodicOverlay, checkOverlay, confirmOverlay].forEach(closeOverlay);
   state.checkMode = null;

@@ -27,4 +27,6 @@ export interface DayLog {
   total: number;
   /** その日の一言メモ（改善ステップ用） */
   note?: string;
+  /** その日にできた「堂々と見せる練習」のID */
+  practice?: Set<string>;
 }
