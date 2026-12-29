@@ -1,4 +1,4 @@
-// 毎晩21時ごろ（Vercel Cron・UTC 12時）、今日のチェック・夜のチェックがまだの人に知らせる。直近30日にチェックがない人には送らない
+// 毎晩21時ごろ（Vercel Cron・UTC 12時）、今日のチェック・夜のチェック・鏡の時間がまだの人に知らせる。直近30日にチェックがない人には送らない
 import { FieldPath } from 'firebase-admin/firestore';
 import { runCron, jstToday } from './_push';
 import type { Req, Res } from './_push';
@@ -28,7 +28,8 @@ export default function handler(req: Req, res: Res): Promise<void> {
     const days: DayDone[] = daySnap.docs.map((d) => {
       const done = d.get('done');
       const ids = done && typeof done === 'object' ? Object.keys(done).filter((k) => (done as Record<string, unknown>)[k] === true) : [];
-      return { date: d.id, done: ids };
+      const mirror = d.get('mirror');
+      return { date: d.id, done: ids, mirror: Boolean(mirror && typeof mirror === 'object') };
     });
 
     const body = buildReminder(items, days, today);

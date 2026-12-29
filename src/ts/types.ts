@@ -29,4 +29,6 @@ export interface DayLog {
   note?: string;
   /** その日にできた「堂々と見せる練習」のID */
   practice?: Set<string>;
+  /** 鏡の前で1分をやった日なら、直したところのID（何も直さなかった日は空） */
+  mirror?: string[];
 }

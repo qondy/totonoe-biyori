@@ -10,8 +10,9 @@ import {
   subscribeItems, createItem, updateItem, deleteItem,
   subscribePeriodic, createPeriodic, updatePeriodic, markPeriodicDone, deletePeriodic,
   subscribeDays, setCheck, seedTemplates, applyPlan, subscribeMeta, setFocus, Meta, setKaizen, setNote,
-  setPractice, setFirstLines,
+  setPractice, setFirstLines, setMirror,
 } from './store';
+import { MIRROR_HINT, MIRROR_STEPS } from './mirror';
 import { BREATH, CALM_TIPS, PRACTICES } from './doudou';
 import { KAIZEN_DAYS, KAIZEN_LEAD, KAIZEN_STEPS } from './kaizen';
 import {
@@ -52,6 +53,8 @@ const streakNum = $('streak-num');
 const progressFill = $('progress-fill');
 const progressText = $('progress-text');
 const btnQuick = $<HTMLButtonElement>('btn-quick');
+const btnMirror = $<HTMLButtonElement>('btn-mirror');
+const mirrorStatus = $('mirror-status');
 const tipText = $('tip-text');
 const todayDue = $('today-due');
 const todayDueList = $('today-due-list');
@@ -124,7 +127,7 @@ const btnFeedbackSend = $<HTMLButtonElement>('btn-feedback-send');
 // ============================================================
 type Tab = 'today' | 'periodic' | 'record' | 'items';
 /** チェックモーダルの中身：ある日の全項目 or 外出前クイック点検 */
-type CheckMode = { kind: 'day'; date: string } | { kind: 'quick' } | { kind: 'night' } | { kind: 'calm' };
+type CheckMode = { kind: 'day'; date: string } | { kind: 'quick' } | { kind: 'night' } | { kind: 'calm' } | { kind: 'mirror' };
 
 interface State {
   uid: string | null;
@@ -336,6 +339,7 @@ function renderToday(): void {
   renderLookMap();
   renderKaizen();
   renderDoudou();
+  renderMirrorStatus();
 }
 
 // ============================================================
@@ -631,6 +635,80 @@ function renderKaizen(): void {
   if (rest.length > 0) parts.push(textEl('p', 'kaizen__rest', `このあと：${rest.join(' → ')}`));
 
   kaizenBody.replaceChildren(...parts);
+}
+
+// ============================================================
+// 鏡の前で1分
+// ============================================================
+const mirrorDone = (key: string): boolean => state.days.get(key)?.mirror !== undefined;
+
+function renderMirrorStatus(): void {
+  const today = todayKey();
+  const streak = currentStreak(mirrorDone);
+  const doneToday = mirrorDone(today);
+  const counts = new Map<string, number>();
+  for (let i = 0; i < 30; i++) {
+    state.days.get(addDays(today, -i))?.mirror?.forEach((id) => counts.set(id, (counts.get(id) ?? 0) + 1));
+  }
+  const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0];
+  const topStep = top ? MIRROR_STEPS.find((s) => s.id === top[0]) : undefined;
+  const parts: string[] = [];
+  if (doneToday) parts.push(streak > 1 ? `今日の鏡の時間はできました。${streak}日続いています` : '今日の鏡の時間はできました');
+  else if (streak > 0) parts.push(`鏡の習慣 ${streak}日続いています。今日はまだです`);
+  else parts.push(MIRROR_HINT);
+  if (topStep && top[1] >= 2) parts.push(`よく直すところ：${topStep.title}（30日で${top[1]}回）`);
+  mirrorStatus.textContent = parts.join('　');
+  btnMirror.classList.toggle('is-done', doneToday);
+}
+
+function buildMirrorModal(): void {
+  let idx = 0;
+  const fixed: string[] = [];
+  checkModalTitle.textContent = '鏡の前で1分';
+  checkModalSub.textContent = '上から順に1か所ずつ。直したら「直した」、大丈夫なら「OK」。';
+
+  const show = (): void => {
+    if (idx >= MIRROR_STEPS.length) {
+      finish();
+      return;
+    }
+    const step = MIRROR_STEPS[idx];
+    const bar = document.createElement('div');
+    bar.className = 'mirror__bar';
+    const fill = document.createElement('span');
+    fill.style.width = `${Math.round((idx / MIRROR_STEPS.length) * 100)}%`;
+    bar.appendChild(fill);
+    const count = textEl('p', 'mirror__count', `${idx + 1} / ${MIRROR_STEPS.length}`);
+    const title = textEl('p', 'mirror__title', step.title);
+    const look = textEl('p', 'mirror__look', step.look);
+    const actions = document.createElement('div');
+    actions.className = 'mirror__actions';
+    actions.append(
+      button('直した', 'btn btn--ghost', () => { fixed.push(step.id); idx++; show(); }),
+      button('OK', 'btn btn--primary', () => { idx++; show(); }),
+    );
+    checkModalBody.replaceChildren(bar, count, title, look, actions);
+  };
+
+  const finish = (): void => {
+    const uid = state.uid;
+    const today = todayKey();
+    const names = fixed.map((id) => MIRROR_STEPS.find((s) => s.id === id)?.title ?? '').filter(Boolean);
+    const msg = textEl('p', 'mirror__title', 'ととのいました');
+    const sub = textEl('p', 'mirror__look', names.length > 0
+      ? `今日直したところ：${names.join('・')}`
+      : '直すところはありませんでした。いい状態です');
+    checkModalBody.replaceChildren(msg, sub);
+    if (!uid) return;
+    void withLock(`mirror:${today}`, () => setMirror(uid, today, fixed)).then((ok) => {
+      if (ok) {
+        const streak = currentStreak(mirrorDone);
+        checkModalBody.appendChild(textEl('p', 'mirror__streak', streak > 1 ? `鏡の習慣 ${streak}日続いています` : '鏡の習慣、今日からスタートです'));
+      }
+    });
+  };
+
+  show();
 }
 
 // ============================================================
@@ -1000,7 +1078,7 @@ function renderItems(): void {
 
 function renderCheckModal(): void {
   const mode = state.checkMode;
-  if (!mode || mode.kind === 'calm') return;
+  if (!mode || mode.kind === 'calm' || mode.kind === 'mirror') return;
   if (mode.kind === 'night') {
     const rows = nightBeforeItems(state.periodic);
     checkModalTitle.textContent = '大事な日の前の晩';
@@ -1228,6 +1306,7 @@ periodicForm.addEventListener('submit', async (e) => {
 function openCheckModal(mode: CheckMode): void {
   state.checkMode = mode;
   if (mode.kind === 'calm') buildCalmModal();
+  if (mode.kind === 'mirror') buildMirrorModal();
   renderCheckModal();
   openOverlay(checkOverlay);
 }
@@ -1254,6 +1333,7 @@ btnFab.addEventListener('click', () => {
 btnAddItemInline.addEventListener('click', () => openItemModal(null));
 btnQuick.addEventListener('click', () => openCheckModal({ kind: 'quick' }));
 btnNight.addEventListener('click', () => openCheckModal({ kind: 'night' }));
+btnMirror.addEventListener('click', () => openCheckModal({ kind: 'mirror' }));
 
 btnSeed.addEventListener('click', async () => {
   const uid = state.uid;
