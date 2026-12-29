@@ -18,13 +18,19 @@ export interface ItemLite {
 export interface DayDone {
   date: string;
   done: string[];
+  /** 鏡の前で1分をやった日なら true */
+  mirror?: boolean;
 }
+
+/** 鏡の習慣のお知らせは、直近この日数に1回でも鏡の時間をやった人にだけ送る */
+export const MIRROR_ACTIVE_DAYS = 7;
 
 /**
  * 送るのは次のどちらかのときだけ（送らない日は null）。
  *  ・今日のチェックがまだ1つもない
  *  ・夜の項目があるのに、夜のチェックがまだ1つもない
- * どちらの場合も、直近30日にチェックした日がない人には送らない。
+ *  ・（上の2つに当たらないとき）直近7日に鏡の時間をやったのに、今日はまだ
+ * どの場合も、直近30日にチェックした日がない人には送らない。
  */
 export function buildReminder(items: ItemLite[], days: DayDone[], today: string): string | null {
   if (items.length === 0) return null;
@@ -49,6 +55,14 @@ export function buildReminder(items: ItemLite[], days: DayDone[], today: string)
     return need > 0
       ? `夜のチェック（${night.length}つ）がまだです。あと${need}つで今日は「ととのった日」です。`
       : `夜のチェック（${night.length}つ）がまだです。寝る前に点検しませんか？`;
+  }
+  const mirrorToday = days.some((d) => d.date === today && d.mirror);
+  const mirrorRecent = days.some((d) => {
+    const ago = daysBetween(d.date, today);
+    return d.mirror && ago > 0 && ago <= MIRROR_ACTIVE_DAYS;
+  });
+  if (!mirrorToday && mirrorRecent) {
+    return '今日の「鏡の前で1分」がまだです。寝る前に鏡の前でととのえませんか？';
   }
   return null;
 }

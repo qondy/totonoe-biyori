@@ -94,7 +94,10 @@ export function subscribeDays(uid: string, onData: (days: Map<string, DayLog>) =
           if (v === true) practice.add(k);
         });
       }
-      map.set(d.id, { date: d.id, done, total, note, practice });
+      const mirror = data.mirror && typeof data.mirror === 'object' && Array.isArray((data.mirror as { fixed?: unknown }).fixed)
+        ? ((data.mirror as { fixed: unknown[] }).fixed.filter((v) => typeof v === 'string') as string[])
+        : undefined;
+      map.set(d.id, { date: d.id, done, total, note, practice, mirror });
     });
     onData(map);
   }, onError);
@@ -222,6 +225,14 @@ export function setFirstLines(uid: string, intro: string, meeting: string): Prom
   return setDoc(doc(db, 'users', uid, 'meta', 'settings'), {
     firstIntro: intro.slice(0, 200),
     firstMeeting: meeting.slice(0, 200),
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+}
+
+/** 鏡の前で1分をやった記録（直したところ） */
+export function setMirror(uid: string, date: string, fixed: string[]): Promise<void> {
+  return setDoc(doc(db, 'users', uid, 'days', date), {
+    mirror: { fixed, at: serverTimestamp() },
     updatedAt: serverTimestamp(),
   }, { merge: true });
 }
